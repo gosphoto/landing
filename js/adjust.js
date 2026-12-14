@@ -49,6 +49,7 @@
     const inputB = rootEl.querySelector("[data-brightness]");
     const inputC = rootEl.querySelector("[data-contrast]");
     const inputS = rootEl.querySelector("[data-saturation]");
+    const retouch = rootEl.querySelector("[data-retouch]");
     const resetBtn =
       rootEl.querySelector("[data-adjust-reset]") ||
       rootEl.querySelector("[data-brightness-reset]");
@@ -86,6 +87,12 @@
         probe.src = url;
       };
 
+    function updateReset() {
+      if (!resetBtn) return;
+      resetBtn.hidden = !isPairDirty(currentB, currentC, currentS) &&
+        (!retouch || retouch.value === "0");
+    }
+
     function paint() {
       const ratioB = currentB / serverB;
       const ratioC = currentC / serverC;
@@ -101,7 +108,7 @@
       inputB.value = String(currentB);
       inputC.value = String(currentC);
       if (inputS) inputS.value = String(currentS);
-      if (resetBtn) resetBtn.hidden = !isPairDirty(currentB, currentC, currentS);
+      updateReset();
     }
 
     function applyFromServer(value) {
@@ -246,8 +253,20 @@
     inputB.addEventListener("input", schedule);
     inputC.addEventListener("input", schedule);
     if (inputS) inputS.addEventListener("input", schedule);
+    // Interest measurement only: keep retouch out of filters and /adjust.
+    if (retouch) {
+      let tracked = false;
+      retouch.addEventListener("input", function () {
+        updateReset();
+        if (!tracked && retouch.value !== "0") {
+          tracked = true;
+          if (typeof o.onRetouchUsed === "function") o.onRetouchUsed();
+        }
+      });
+    }
     if (resetBtn) {
       resetBtn.addEventListener("click", function () {
+        if (retouch) retouch.value = "0";
         if (timer) {
           clearTimeout(timer);
           timer = null;

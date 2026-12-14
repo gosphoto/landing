@@ -22,7 +22,7 @@
     />
     <link rel="stylesheet" href="/css/styles.css?v=20261123-saturation" />
     <script src="/js/photo-guide.js?v=20260907-note"></script>
-    <script src="/js/adjust.js?v=20261123-saturation"></script>
+    <script src="/js/adjust.js?v=20261214-retouch"></script>
     <script type="text/javascript">
       (function (m, e, t, r, i, k, a) {
         m[i] =
@@ -186,6 +186,17 @@
                   max="1.35"
                   step="0.01"
                   value="1"
+                />
+                <label class="brightness-label" for="result-retouch">Ретушь</label>
+                <input
+                  id="result-retouch"
+                  class="brightness-range"
+                  data-retouch
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="1"
+                  value="0"
                 />
                 <button type="button" class="btn btn-ghost" data-adjust-reset hidden>
                   Сбросить
@@ -1112,6 +1123,7 @@
                 printImg: resultPrintImage,
                 resultId,
                 getAdjustUrl: (rid) => `/api/result/${rid}/adjust`,
+                onRetouchUsed: () => reachGoal("retouch_slider_used"),
                 onError: () => {
                   const el = document.querySelector("[data-brightness-error]");
                   if (!el) return;

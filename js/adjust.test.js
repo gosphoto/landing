@@ -19,7 +19,7 @@ function fakeElement() {
       listeners[type] = listener;
     },
     dispatch(type) {
-      listeners[type]();
+      if (listeners[type]) listeners[type]();
     },
   };
 }
@@ -97,12 +97,14 @@ function harness(extra) {
   const inputB = fakeElement();
   const inputC = fakeElement();
   const inputS = fakeElement();
+  const retouch = Object.assign(fakeElement(), { value: "0" });
   const resetBtn = fakeElement();
   const digitalImg = Object.assign(fakeElement(), { src: "orig.jpg" });
   const elements = {
     "[data-brightness]": inputB,
     "[data-contrast]": inputC,
     "[data-saturation]": inputS,
+    "[data-retouch]": retouch,
     "[data-adjust-reset]": resetBtn,
   };
   const root = {
@@ -144,6 +146,9 @@ function harness(extra) {
     inputB,
     inputC,
     inputS,
+    retouch,
+    resetBtn,
+    timers,
     digitalImg,
     requests,
     events,
@@ -220,6 +225,44 @@ async function testSaturationSliderPostsAndFilters() {
     await h.tick();
     assert.strictEqual(h.inputS.value, "1.2");
     assert.strictEqual(h.digitalImg.style.filter, "");
+  } finally {
+    h.restore();
+  }
+}
+
+function testRetouchTracksOnceWithoutEditingImages() {
+  let uses = 0;
+  const printImg = Object.assign(fakeElement(), { src: "print.jpg" });
+  const h = harness({ printImg, onRetouchUsed: () => uses++ });
+  try {
+    h.ctl.applyFromServer(1);
+    h.ctl.show();
+    assert.strictEqual(uses, 0);
+    assert.strictEqual(h.resetBtn.hidden, true);
+    h.slide(h.retouch, 15);
+    assert.strictEqual(uses, 1);
+    assert.strictEqual(h.resetBtn.hidden, false);
+    h.slide(h.retouch, 80);
+    h.ctl.applyFromServer(1);
+    assert.strictEqual(h.retouch.value, "80");
+    assert.strictEqual(h.timers.size, 0);
+    h.resetBtn.dispatch("click");
+    assert.strictEqual(h.retouch.value, "0");
+    assert.strictEqual(h.resetBtn.hidden, true);
+    h.slide(h.retouch, 25);
+    assert.strictEqual(uses, 1);
+    assert.strictEqual(h.requests.length, 0);
+    assert.strictEqual(h.digitalImg.src, "orig.jpg");
+    assert.strictEqual(printImg.src, "print.jpg");
+    assert.strictEqual(h.digitalImg.style.filter, "");
+    assert.strictEqual(printImg.style.filter, "");
+    h.slide(h.inputB, 1.2);
+    h.slide(h.retouch, 50);
+    assert.strictEqual(h.digitalImg.style.filter, "brightness(1.2)");
+    h.flushTimer();
+    assert.deepStrictEqual(JSON.parse(h.requests[0].options.body), {
+      brightness: 1.2, contrast: 1, saturation: 1,
+    });
   } finally {
     h.restore();
   }
@@ -330,6 +373,7 @@ function testBustUrl() {
 }
 
 testBustUrl();
+testRetouchTracksOnceWithoutEditingImages();
 testPendingEditSurvivesEarlierResponse()
   .then(testPostsAreSerializedAndLatestPairSentOnce)
   .then(testNoFollowUpWhenSlidersReturnedToServerValue)
