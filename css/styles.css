@@ -2621,3 +2621,97 @@ body.result-view-page {
     align-items: flex-start;
   }
 }
+
+/* Clothing picker (before process), same options as 3by4 */
+.clothing-dialog-inner {
+  max-width: 28rem;
+}
+.clothing-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.7rem;
+  margin: 0.75rem 0 1rem;
+}
+.clothing-card {
+  display: grid;
+  grid-template-columns: 3.2rem 1fr;
+  gap: 0.15rem 0.65rem;
+  align-items: center;
+  padding: 0.7rem;
+  border: 1px solid rgba(20, 20, 20, 0.14);
+  border-radius: 0.85rem;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.clothing-card.is-selected {
+  border-color: #141414;
+  box-shadow: 0 0 0 2px rgba(20, 20, 20, 0.18);
+}
+.clothing-card .clothing-visual {
+  width: 3.2rem;
+  height: 3.2rem;
+  object-fit: cover;
+  border-radius: 0.55rem;
+  grid-row: 1 / span 2;
+}
+.clothing-card strong,
+.clothing-card small {
+  grid-column: 2;
+}
+.clothing-card small {
+  color: #5c5c5c;
+  font-size: 0.72rem;
+  font-weight: 500;
+}
+.clothing-colors {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.5rem 0 1rem;
+}
+.clothing-color {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid rgba(20, 20, 20, 0.14);
+  border-radius: 0.7rem;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+.clothing-color.is-selected {
+  border-color: #141414;
+  box-shadow: 0 0 0 2px rgba(20, 20, 20, 0.18);
+}
+.clothing-color span {
+  width: 1.3rem;
+  height: 1.3rem;
+  flex: 0 0 auto;
+  border: 1px solid rgba(20, 20, 20, 0.24);
+  border-radius: 0.35rem;
+  background: var(--swatch);
+}
+.clothing-dialog-actions {
+  display: flex;
+  gap: 0.65rem;
+  justify-content: flex-end;
+  margin-top: 0.5rem;
+}
+@media (max-width: 460px) {
+  .clothing-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.clothing-color-heading {
+  margin: 0.35rem 0 0.35rem;
+  font-size: 1rem;
+  font-weight: 700;
+}

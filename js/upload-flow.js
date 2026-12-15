@@ -14,6 +14,25 @@ const ALLOWED_TYPES = new Set([
 const PROCESS_API = "/api/process/stream";
 const DOC_TYPE_KEY = "gosphoto_doc_type";
 const DOC_TYPES = new Set(["passport_rf", "zagran"]);
+const CLOTHING_KEY = "gosphoto_clothing";
+const CLOTHING_COLOR_KEY = "gosphoto_clothing_color";
+const CLOTHING_OPTIONS = new Set([
+  "business_suit",
+  "shirt_blouse",
+  "casual_neutral",
+  "original",
+]);
+const CLOTHING_COLORS = new Set([
+  "navy",
+  "black",
+  "gray",
+  "white",
+  "beige",
+  "brown",
+  "burgundy",
+]);
+const DEFAULT_CLOTHING = "business_suit";
+const DEFAULT_CLOTHING_COLOR = "navy";
 
 function getStoredDocType() {
   try {
@@ -28,6 +47,35 @@ function setStoredDocType(docType) {
   if (!DOC_TYPES.has(docType)) return;
   try {
     sessionStorage.setItem(DOC_TYPE_KEY, docType);
+  } catch (_) {}
+}
+
+function getStoredClothing() {
+  try {
+    const c = sessionStorage.getItem(CLOTHING_KEY);
+    return CLOTHING_OPTIONS.has(c) ? c : DEFAULT_CLOTHING;
+  } catch (_) {
+    return DEFAULT_CLOTHING;
+  }
+}
+
+function getStoredClothingColor() {
+  try {
+    const c = sessionStorage.getItem(CLOTHING_COLOR_KEY);
+    return CLOTHING_COLORS.has(c) ? c : DEFAULT_CLOTHING_COLOR;
+  } catch (_) {
+    return DEFAULT_CLOTHING_COLOR;
+  }
+}
+
+function setStoredClothing(clothing, color) {
+  try {
+    if (CLOTHING_OPTIONS.has(clothing)) {
+      sessionStorage.setItem(CLOTHING_KEY, clothing);
+    }
+    if (CLOTHING_COLORS.has(color)) {
+      sessionStorage.setItem(CLOTHING_COLOR_KEY, color);
+    }
   } catch (_) {}
 }
 
@@ -84,7 +132,14 @@ let pendingDocSource = "unknown";
 let pendingTooCloseContinue = null;
 let pendingProcessFile = null;
 let pendingProcessSource = "unknown";
+let pendingClothingFile = null;
+let pendingClothingSource = "unknown";
+let pendingClothingDocType = null;
+let selectedClothing = getStoredClothing();
+let selectedClothingColor = getStoredClothingColor();
 let chooserReviewUrl = null;
+let clothingDialog = null;
+let clothingColorBlock = null;
 
 function isMobileClient() {
   try {
@@ -434,11 +489,136 @@ tooCloseOk?.addEventListener("click", () => {
   if (fn) fn();
 });
 
+function ensureClothingDialog() {
+  clothingDialog = document.getElementById("clothing-dialog");
+  if (clothingDialog) {
+    clothingColorBlock = document.getElementById("clothing-color-block");
+    return clothingDialog;
+  }
+  const dlg = document.createElement("dialog");
+  dlg.id = "clothing-dialog";
+  dlg.className = "chooser-dialog";
+  dlg.setAttribute("aria-labelledby", "clothing-dialog-title");
+  dlg.innerHTML = `
+      <div class="chooser-dialog-inner clothing-dialog-inner">
+        <div class="chooser-head">
+          <h2 id="clothing-dialog-title">Одежда</h2>
+          <button class="chooser-close" type="button" id="clothing-close" aria-label="Закрыть">×</button>
+        </div>
+        <p class="chooser-lead">Выберите вариант до обработки — он попадёт в промпт.</p>
+        <div class="clothing-grid" role="radiogroup" aria-label="Вариант одежды">
+          <button class="clothing-card is-selected" type="button" data-clothing="business_suit" aria-pressed="true">
+            <img class="clothing-visual" src="/assets/clothing-business-suit.jpg" alt="" /><strong>Деловой костюм</strong><small>Строго и универсально</small>
+          </button>
+          <button class="clothing-card" type="button" data-clothing="shirt_blouse" aria-pressed="false">
+            <img class="clothing-visual" src="/assets/clothing-shirt-blouse.jpg" alt="" /><strong>Рубашка или блузка</strong><small>Светлый аккуратный образ</small>
+          </button>
+          <button class="clothing-card" type="button" data-clothing="casual_neutral" aria-pressed="false">
+            <img class="clothing-visual" src="/assets/clothing-casual-neutral.jpg" alt="" /><strong>Нейтральная одежда</strong><small>Спокойный smart-casual</small>
+          </button>
+          <button class="clothing-card" type="button" data-clothing="original" aria-pressed="false">
+            <img class="clothing-visual" src="/assets/clothing-original-clothing.jpg" alt="" /><strong>Оставить исходную</strong><small>Без изменения одежды</small>
+          </button>
+        </div>
+        <div id="clothing-color-block">
+          <h3 class="clothing-color-heading">Цвет</h3>
+          <div class="clothing-colors" role="radiogroup" aria-label="Цвет одежды">
+            <button class="clothing-color is-selected" type="button" data-color="navy" aria-pressed="true"><span style="--swatch:#1f365c"></span>Тёмно-синий</button>
+            <button class="clothing-color" type="button" data-color="black" aria-pressed="false"><span style="--swatch:#171717"></span>Чёрный</button>
+            <button class="clothing-color" type="button" data-color="gray" aria-pressed="false"><span style="--swatch:#858585"></span>Серый</button>
+            <button class="clothing-color" type="button" data-color="white" aria-pressed="false"><span style="--swatch:#fff"></span>Белый</button>
+            <button class="clothing-color" type="button" data-color="beige" aria-pressed="false"><span style="--swatch:#d9c19f"></span>Бежевый</button>
+            <button class="clothing-color" type="button" data-color="brown" aria-pressed="false"><span style="--swatch:#654633"></span>Коричневый</button>
+            <button class="clothing-color" type="button" data-color="burgundy" aria-pressed="false"><span style="--swatch:#7b2638"></span>Бордовый</button>
+          </div>
+        </div>
+        <div class="clothing-dialog-actions">
+          <button class="btn btn-primary" type="button" id="clothing-continue">Обработать</button>
+        </div>
+      </div>`;
+  document.body.appendChild(dlg);
+  clothingDialog = dlg;
+  clothingColorBlock = document.getElementById("clothing-color-block");
+
+  const syncSelected = (buttons, value, attr) => {
+    buttons.forEach((btn) => {
+      const on = btn.getAttribute(attr) === value;
+      btn.classList.toggle("is-selected", on);
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+  };
+  const syncColorVisibility = () => {
+    const hide = selectedClothing === "original";
+    if (clothingColorBlock) clothingColorBlock.hidden = hide;
+  };
+  const clothingButtons = dlg.querySelectorAll("[data-clothing]");
+  const colorButtons = dlg.querySelectorAll("[data-color]");
+  syncSelected(clothingButtons, selectedClothing, "data-clothing");
+  syncSelected(colorButtons, selectedClothingColor, "data-color");
+  syncColorVisibility();
+
+  clothingButtons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      selectedClothing = btn.getAttribute("data-clothing") || DEFAULT_CLOTHING;
+      syncSelected(clothingButtons, selectedClothing, "data-clothing");
+      syncColorVisibility();
+      setStoredClothing(selectedClothing, selectedClothingColor);
+      reachGoal("clothing_select", { item: selectedClothing });
+    });
+  });
+  colorButtons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      selectedClothingColor = btn.getAttribute("data-color") || DEFAULT_CLOTHING_COLOR;
+      syncSelected(colorButtons, selectedClothingColor, "data-color");
+      setStoredClothing(selectedClothing, selectedClothingColor);
+      reachGoal("clothing_color_select", { item: selectedClothingColor });
+    });
+  });
+
+  document.getElementById("clothing-close")?.addEventListener("click", () => {
+    pendingClothingFile = null;
+    closeDialog(clothingDialog);
+  });
+  document.getElementById("clothing-continue")?.addEventListener("click", () => {
+    confirmClothingAndProcess();
+  });
+  clothingDialog.addEventListener("click", (event) => {
+    if (event.target === clothingDialog) {
+      pendingClothingFile = null;
+      closeDialog(clothingDialog);
+    }
+  });
+  return clothingDialog;
+}
+
+function openClothingThenProcess(file, source, docType) {
+  ensureClothingDialog();
+  pendingClothingFile = file;
+  pendingClothingSource = source || "unknown";
+  pendingClothingDocType = docType;
+  closeDialog(chooserDialog);
+  closeDialog(cameraDialog);
+  closeDialog(docTypeDialog);
+  showDialog(clothingDialog);
+}
+
+function confirmClothingAndProcess() {
+  const file = pendingClothingFile;
+  const source = pendingClothingSource;
+  const docType = pendingClothingDocType;
+  pendingClothingFile = null;
+  pendingClothingSource = "unknown";
+  pendingClothingDocType = null;
+  setStoredClothing(selectedClothing, selectedClothingColor);
+  closeDialog(clothingDialog);
+  if (file) processPhoto(file, source, docType);
+}
+
 function ensureDocTypeThenProcess(file, source) {
   // Only skip the chooser on fixed landing pages (data-doc-type / GOSPHOTO_DOC_TYPE).
   // Do not reuse sessionStorage from a previous photo — the next one may be another doc.
   if (FIXED_DOC_TYPE) {
-    processPhoto(file, source, FIXED_DOC_TYPE);
+    openClothingThenProcess(file, source, FIXED_DOC_TYPE);
     return;
   }
   pendingDocFile = file;
@@ -455,7 +635,7 @@ function pickDocType(docType) {
   const source = pendingDocSource;
   pendingDocFile = null;
   pendingDocSource = "unknown";
-  if (file) processPhoto(file, source, docType);
+  if (file) openClothingThenProcess(file, source, docType);
 }
 
 function failReasonFromProcess(err, res, data) {
@@ -499,14 +679,24 @@ async function processPhoto(file, source, docType) {
   if (resultStage) resultStage.hidden = false;
   startProgress();
   showDialog(resultDialog);
+  const clothing = CLOTHING_OPTIONS.has(selectedClothing)
+    ? selectedClothing
+    : DEFAULT_CLOTHING;
+  const clothingColor = CLOTHING_COLORS.has(selectedClothingColor)
+    ? selectedClothingColor
+    : DEFAULT_CLOTHING_COLOR;
   reachGoal("photo_process_start", {
     source: source || "unknown",
     doc_type: resolvedType,
+    clothing,
+    clothing_color: clothingColor,
   });
 
   const body = new FormData();
   body.append("file", file, file.name || "selfie.jpg");
   body.append("doc_type", resolvedType);
+  body.append("clothing", clothing);
+  body.append("clothing_color", clothingColor);
   let res = null;
   let data = {};
   try {
@@ -726,9 +916,12 @@ chooserClose?.addEventListener("click", () => {
   closeDialog(chooserDialog);
 });
 chooserDialog?.addEventListener("close", () => {
-  // Keep pending file if we closed chooser to open doc-type picker.
-  if (pendingDocFile) return;
+  // Keep pending file if we closed chooser to open doc-type / clothing picker.
+  if (pendingDocFile || pendingClothingFile) return;
   if (docTypeDialog && (docTypeDialog.open || docTypeDialog.hasAttribute("open"))) {
+    return;
+  }
+  if (clothingDialog && (clothingDialog.open || clothingDialog.hasAttribute("open"))) {
     return;
   }
 });
