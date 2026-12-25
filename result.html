@@ -1324,6 +1324,32 @@
           if (resultScreen) resultScreen.hidden = false;
         }
 
+        function getSavedUtm() {
+          const keys = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "yclid"];
+          const out = {};
+          try {
+            const raw =
+              sessionStorage.getItem("gosphoto_utm") ||
+              localStorage.getItem("gosphoto_utm");
+            if (raw) {
+              const parsed = JSON.parse(raw);
+              if (parsed && typeof parsed === "object") {
+                for (const k of keys) {
+                  if (typeof parsed[k] === "string" && parsed[k]) out[k] = parsed[k].slice(0, 200);
+                }
+              }
+            }
+          } catch (_) {}
+          try {
+            const sp = new URLSearchParams(window.location.search);
+            for (const k of keys) {
+              const v = sp.get(k);
+              if (v) out[k] = v.slice(0, 200);
+            }
+          } catch (_) {}
+          return Object.keys(out).length ? out : null;
+        }
+
         async function startPayment() {
           const id = parseResultId();
           if (!id || paying) return;
@@ -1331,7 +1357,12 @@
           if (resultPayBtn) resultPayBtn.disabled = true;
           setPayStatus("Создаём оплату…", true);
           try {
-            const res = await fetch(`/api/result/${id}/pay`, { method: "POST" });
+            const utm = getSavedUtm();
+            const res = await fetch(`/api/result/${id}/pay`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(utm ? { utm } : {}),
+            });
             const data = await res.json().catch(() => ({}));
             if (!res.ok) {
               const detail =
@@ -1397,8 +1428,11 @@
           if (resultPayResumeBtn) resultPayResumeBtn.disabled = true;
           setResumePayStatus("Создаём оплату…", true);
           try {
+            const utm = getSavedUtm();
             const res = await fetch(`/api/result/${id}/pay-resume`, {
               method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(utm ? { utm } : {}),
             });
             const data = await res.json().catch(() => ({}));
             if (!res.ok) {
