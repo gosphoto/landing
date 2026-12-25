@@ -16,6 +16,17 @@
       try { sessionStorage.setItem(UTM_STORAGE_KEY, raw); } catch (_) {}
       try { localStorage.setItem(UTM_STORAGE_KEY, raw); } catch (_) {}
     }
+    // First landing of this browser session: remember where the visitor came from.
+    const ATTR_KEY = "gosphoto_attr";
+    let attr = null;
+    try { attr = JSON.parse(sessionStorage.getItem(ATTR_KEY) || "null"); } catch (_) {}
+    if (!attr || !attr.landing_path) {
+      attr = {
+        landing_path: (window.location.pathname || "/").slice(0, 200),
+        landing_referrer: (document.referrer || "").slice(0, 500),
+      };
+      try { sessionStorage.setItem(ATTR_KEY, JSON.stringify(attr)); } catch (_) {}
+    }
   } catch (_) {}
 const MAX_BYTES = 20 * 1024 * 1024;
 const ALLOWED_TYPES = new Set([
@@ -717,6 +728,12 @@ async function processPhoto(file, source, docType) {
       sessionStorage.getItem(UTM_STORAGE_KEY) ||
       localStorage.getItem(UTM_STORAGE_KEY);
     if (utmRaw) body.append("utm", utmRaw);
+  } catch (_) {}
+  try {
+    const attr = JSON.parse(sessionStorage.getItem("gosphoto_attr") || "null") || {};
+    const ymMatch = document.cookie.match(/(?:^|;\s*)_ym_uid=([^;]+)/);
+    if (ymMatch) attr.ym_uid = decodeURIComponent(ymMatch[1]).slice(0, 64);
+    if (Object.keys(attr).length) body.append("attribution", JSON.stringify(attr));
   } catch (_) {}
   let res = null;
   let data = {};
