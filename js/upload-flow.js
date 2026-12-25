@@ -2,6 +2,21 @@
   "use strict";
   const TRACK_CONVERSIONS = true;
   const METRIKA_ID = 111303098;
+  const UTM_STORAGE_KEY = "gosphoto_utm";
+  const UTM_KEYS = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "yclid"];
+  try {
+    const sp = new URLSearchParams(window.location.search);
+    const captured = {};
+    for (const k of UTM_KEYS) {
+      const v = sp.get(k);
+      if (v) captured[k] = v.slice(0, 200);
+    }
+    if (Object.keys(captured).length) {
+      const raw = JSON.stringify(captured);
+      try { sessionStorage.setItem(UTM_STORAGE_KEY, raw); } catch (_) {}
+      try { localStorage.setItem(UTM_STORAGE_KEY, raw); } catch (_) {}
+    }
+  } catch (_) {}
 const MAX_BYTES = 20 * 1024 * 1024;
 const ALLOWED_TYPES = new Set([
   "image/jpeg",
@@ -697,6 +712,12 @@ async function processPhoto(file, source, docType) {
   body.append("doc_type", resolvedType);
   body.append("clothing", clothing);
   body.append("clothing_color", clothingColor);
+  try {
+    const utmRaw =
+      sessionStorage.getItem(UTM_STORAGE_KEY) ||
+      localStorage.getItem(UTM_STORAGE_KEY);
+    if (utmRaw) body.append("utm", utmRaw);
+  } catch (_) {}
   let res = null;
   let data = {};
   try {
