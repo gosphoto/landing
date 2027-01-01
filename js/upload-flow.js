@@ -38,6 +38,7 @@ const ALLOWED_TYPES = new Set([
   "image/heic-sequence",
 ]);
 const PROCESS_API = "/api/process/stream";
+const VALIDATE_API = "/api/validate";
 const DOC_TYPE_KEY = "gosphoto_doc_type";
 const DOC_TYPES = new Set(["passport_rf", "zagran"]);
 const CLOTHING_KEY = "gosphoto_clothing";
@@ -166,6 +167,9 @@ let selectedClothingColor = getStoredClothingColor();
 let chooserReviewUrl = null;
 let clothingDialog = null;
 let clothingColorBlock = null;
+let hairDialog = null;
+let hairFixAccepted = false;
+let hairCheckBusy = false;
 
 function isMobileClient() {
   try {
@@ -425,6 +429,7 @@ function revokeChooserReview() {
 function clearChooserReview() {
   pendingProcessFile = null;
   pendingProcessSource = "unknown";
+  hairFixAccepted = false;
   revokeChooserReview();
   if (chooserReviewImage) {
     chooserReviewImage.removeAttribute("src");
@@ -451,6 +456,7 @@ function clearChooserReview() {
 function showChooserReview(file, source) {
   pendingProcessFile = file;
   pendingProcessSource = source || "unknown";
+  hairFixAccepted = false;
   revokeChooserReview();
   chooserReviewUrl = URL.createObjectURL(file);
   if (chooserReviewImage) {
@@ -692,6 +698,7 @@ async function processPhoto(file, source, docType) {
   closeDialog(cameraDialog);
   closeDialog(chooserDialog);
   closeDialog(docTypeDialog);
+  const allowHairFix = hairFixAccepted;
   clearChooserReview();
   setError(resultError, "");
 
@@ -723,6 +730,8 @@ async function processPhoto(file, source, docType) {
   body.append("doc_type", resolvedType);
   body.append("clothing", clothing);
   body.append("clothing_color", clothingColor);
+  if (allowHairFix) body.append("hair_fix", "1");
+  console.info("[hair-check] process hair_fix=%s", allowHairFix ? "1" : "0");
   try {
     const utmRaw =
       sessionStorage.getItem(UTM_STORAGE_KEY) ||
@@ -911,16 +920,126 @@ function openUploadChooser() {
   }
   showDialog(chooserDialog);
 }
-chooserProcess?.addEventListener("click", () => {
+function hairNeedsChoice(data) {
+  if (!data) return false;
+  if (data.reason === "bangs_on_brows") return true;
+  const bangs = data.metrics && data.metrics.bangs;
+  return !!(bangs && (bangs.bangs_on_brows || bangs.hair_on_cheek));
+}
+
+function ensureHairDialog() {
+  hairDialog = document.getElementById("hair-dialog");
+  if (hairDialog) return hairDialog;
+  const dlg = document.createElement("dialog");
+  dlg.id = "hair-dialog";
+  dlg.className = "notice-dialog";
+  dlg.setAttribute("aria-labelledby", "hair-dialog-title");
+  dlg.innerHTML = `
+      <div class="notice-dialog-inner">
+        <h2 id="hair-dialog-title">Волосы закрывают лицо</h2>
+        <p>Волосы закрывают часть лица. Госуслуги могут отклонить.</p>
+        <div class="hair-dialog-actions">
+          <button class="btn btn-dark" type="button" id="hair-retake">Я пересниму или выберу другое фото</button>
+          <button class="btn btn-primary" type="button" id="hair-fix">Выправить с помощью ИИ</button>
+        </div>
+      </div>`;
+  document.body.appendChild(dlg);
+  hairDialog = dlg;
+  document.getElementById("hair-retake")?.addEventListener("click", () => {
+    hairFixAccepted = false;
+    closeDialog(hairDialog);
+    clearChooserReview();
+    setError(chooserError, "");
+    showDialog(chooserDialog);
+    console.info("[hair-check] choice=retake");
+    reachGoal("hair_warn_retake");
+  });
+  document.getElementById("hair-fix")?.addEventListener("click", () => {
+    const file = pendingProcessFile;
+    const source = pendingProcessSource;
+    hairFixAccepted = true;
+    closeDialog(hairDialog);
+    console.info("[hair-check] choice=ai_fix", { source: source || "unknown" });
+    reachGoal("hair_warn_ai_fix", { source: source || "unknown" });
+    if (file) ensureDocTypeThenProcess(file, source);
+  });
+  return hairDialog;
+}
+
+function showHairWarning() {
+  ensureHairDialog();
+  closeDialog(chooserDialog);
+  closeDialog(cameraDialog);
+  showDialog(hairDialog);
+  reachGoal("hair_warn_shown");
+}
+
+async function confirmPhotoThenContinue() {
   if (!requireConsent()) return;
   if (!pendingProcessFile) {
     setError(chooserError, "Сначала выберите или сделайте фото.");
     return;
   }
+  if (hairCheckBusy) return;
+  hairCheckBusy = true;
+  const processLabel = chooserProcess ? chooserProcess.textContent : "";
+  if (chooserProcess) {
+    chooserProcess.disabled = true;
+    chooserProcess.textContent = "Проверяем…";
+  }
+  setError(chooserError, "");
   reachGoal("photo_process_confirm", {
     source: pendingProcessSource || "unknown",
   });
-  ensureDocTypeThenProcess(pendingProcessFile, pendingProcessSource);
+  const file = pendingProcessFile;
+  const source = pendingProcessSource;
+  try {
+    const body = new FormData();
+    body.append("file", file, file.name || "selfie.jpg");
+    const res = await fetch(VALIDATE_API, { method: "POST", body });
+    const data = await res.json().catch(() => ({}));
+    const bangs = data.metrics && data.metrics.bangs;
+    console.info("[hair-check]", {
+      ok: data.ok,
+      reason: data.reason || null,
+      bangs_on_brows: !!(bangs && bangs.bangs_on_brows),
+      hair_on_cheek: !!(bangs && bangs.hair_on_cheek),
+      needs_choice: hairNeedsChoice(data),
+      source: source || "unknown",
+    });
+    if (!res.ok) {
+      const msg =
+        (data.detail && (data.detail.message || data.detail)) ||
+        "Не удалось проверить фото. Попробуйте ещё раз.";
+      setError(chooserError, typeof msg === "string" ? msg : "Не удалось проверить фото.");
+      return;
+    }
+    if (hairNeedsChoice(data)) {
+      showHairWarning();
+      return;
+    }
+    if (data.ok === false) {
+      setError(chooserError, data.message || "Фото не прошло проверку.");
+      reachGoal("photo_file_reject", {
+        reason: String(data.reason || "gate_reject").slice(0, 64),
+        source: source || "unknown",
+      });
+      return;
+    }
+    ensureDocTypeThenProcess(file, source);
+  } catch (_) {
+    setError(chooserError, "Не удалось проверить фото. Проверьте сеть и попробуйте ещё раз.");
+  } finally {
+    hairCheckBusy = false;
+    if (chooserProcess) {
+      chooserProcess.disabled = false;
+      chooserProcess.textContent = processLabel || "Обработать";
+    }
+  }
+}
+
+chooserProcess?.addEventListener("click", () => {
+  confirmPhotoThenContinue();
 });
 chooserReviewChange?.addEventListener("click", () => {
   clearChooserReview();

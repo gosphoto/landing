@@ -2704,6 +2704,16 @@ body.result-view-page {
   border-radius: 0.35rem;
   background: var(--swatch);
 }
+.hair-dialog-actions {
+  display: grid;
+  gap: 0.65rem;
+  margin-top: 1rem;
+}
+.hair-dialog-actions .btn {
+  width: 100%;
+  text-align: center;
+}
+
 .clothing-dialog-actions {
   position: sticky;
   bottom: 0;
