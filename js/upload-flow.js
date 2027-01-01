@@ -927,6 +927,32 @@ function hairNeedsChoice(data) {
   return !!(bangs && (bangs.bangs_on_brows || bangs.hair_on_cheek));
 }
 
+function pitchNeedsChoice(data) {
+  const pose = data && data.metrics && data.metrics.ofiq_pose;
+  const pitch = pose && pose.pitch_deg;
+  return typeof pitch === "number" && Math.abs(pitch) > 5;
+}
+
+function warningCopy(hair, pitch) {
+  if (hair && pitch) {
+    return {
+      title: "Проверьте фото",
+      text:
+        "Волосы закрывают часть лица. Голова наклонена. Госуслуги могут отклонить.",
+    };
+  }
+  if (pitch) {
+    return {
+      title: "Голова наклонена",
+      text: "Голова наклонена. Госуслуги могут отклонить.",
+    };
+  }
+  return {
+    title: "Волосы закрывают лицо",
+    text: "Волосы закрывают часть лица. Госуслуги могут отклонить.",
+  };
+}
+
 function ensureHairDialog() {
   hairDialog = document.getElementById("hair-dialog");
   if (hairDialog) return hairDialog;
@@ -937,7 +963,7 @@ function ensureHairDialog() {
   dlg.innerHTML = `
       <div class="notice-dialog-inner">
         <h2 id="hair-dialog-title">Волосы закрывают лицо</h2>
-        <p>Волосы закрывают часть лица. Госуслуги могут отклонить.</p>
+        <p id="hair-dialog-text">Волосы закрывают часть лица. Госуслуги могут отклонить.</p>
         <div class="hair-dialog-actions">
           <button class="btn btn-dark" type="button" id="hair-retake">Я пересниму или выберу другое фото</button>
           <button class="btn btn-primary" type="button" id="hair-fix">Выправить с помощью ИИ</button>
@@ -952,22 +978,29 @@ function ensureHairDialog() {
     setError(chooserError, "");
     showDialog(chooserDialog);
     console.info("[hair-check] choice=retake");
+    console.info("[pose-check] choice=retake");
     reachGoal("hair_warn_retake");
   });
   document.getElementById("hair-fix")?.addEventListener("click", () => {
     const file = pendingProcessFile;
     const source = pendingProcessSource;
-    hairFixAccepted = true;
     closeDialog(hairDialog);
     console.info("[hair-check] choice=ai_fix", { source: source || "unknown" });
+    console.info("[pose-check] choice=ai_fix", { source: source || "unknown" });
     reachGoal("hair_warn_ai_fix", { source: source || "unknown" });
     if (file) ensureDocTypeThenProcess(file, source);
   });
   return hairDialog;
 }
 
-function showHairWarning() {
+function showHairWarning(hair, pitch) {
   ensureHairDialog();
+  const copy = warningCopy(!!hair, !!pitch);
+  const titleEl = document.getElementById("hair-dialog-title");
+  const textEl = document.getElementById("hair-dialog-text");
+  if (titleEl) titleEl.textContent = copy.title;
+  if (textEl) textEl.textContent = copy.text;
+  hairFixAccepted = !!hair;
   closeDialog(chooserDialog);
   closeDialog(cameraDialog);
   showDialog(hairDialog);
@@ -999,12 +1032,22 @@ async function confirmPhotoThenContinue() {
     const res = await fetch(VALIDATE_API, { method: "POST", body });
     const data = await res.json().catch(() => ({}));
     const bangs = data.metrics && data.metrics.bangs;
+    const pose = data.metrics && data.metrics.ofiq_pose;
+    const hairChoice = hairNeedsChoice(data);
+    const pitchChoice = pitchNeedsChoice(data);
     console.info("[hair-check]", {
       ok: data.ok,
       reason: data.reason || null,
       bangs_on_brows: !!(bangs && bangs.bangs_on_brows),
       hair_on_cheek: !!(bangs && bangs.hair_on_cheek),
-      needs_choice: hairNeedsChoice(data),
+      needs_choice: hairChoice,
+      source: source || "unknown",
+    });
+    console.info("[pose-check]", {
+      ok: data.ok,
+      pitch_deg: pose && typeof pose.pitch_deg === "number" ? pose.pitch_deg : null,
+      yaw_deg: pose && typeof pose.yaw_deg === "number" ? pose.yaw_deg : null,
+      needs_choice: pitchChoice,
       source: source || "unknown",
     });
     if (!res.ok) {
@@ -1014,8 +1057,8 @@ async function confirmPhotoThenContinue() {
       setError(chooserError, typeof msg === "string" ? msg : "Не удалось проверить фото.");
       return;
     }
-    if (hairNeedsChoice(data)) {
-      showHairWarning();
+    if (hairChoice || (data.ok !== false && pitchChoice)) {
+      showHairWarning(hairChoice, pitchChoice);
       return;
     }
     if (data.ok === false) {
